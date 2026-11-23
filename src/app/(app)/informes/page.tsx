@@ -1,7 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Download, Eye, EyeOff, FilePlus2, Save, Send, Trash2, X } from "lucide-react";
+import { useFeedback } from "@/components/feedback/FeedbackProvider";
 
 type ReportRecord = {
   id: string;
@@ -21,12 +22,12 @@ type ReportRecord = {
 
 const STORAGE_KEY = "cesmag-local-reports";
 
-const blank = (fileTitle: string): ReportRecord => ({
+const blank = (fileTitle: string, responsible: string): ReportRecord => ({
   id: crypto.randomUUID(),
   code: `INF-${new Date().getFullYear()}-${String(Date.now()).slice(-4)}`,
   fileTitle,
   name: "Jornada de capacitación docente",
-  responsible: "Ana Rodríguez",
+  responsible,
   department: "Vicerrectoría académica",
   objectives: "Fortalecer las competencias docentes mediante una jornada de capacitación institucional.",
   startDate: "2026-11-18",
@@ -51,9 +52,19 @@ function safeFileName(value: string) {
   return value.trim().replace(/[\\/:*?"<>|]+/g, "-").replace(/\s+/g, " ") || "informe";
 }
 
+function loadCurrentUserName() {
+  if (typeof window === "undefined") return "Ana Rodríguez";
+  return window.localStorage.getItem("cesmag-demo-role") === "Docente"
+    ? window.localStorage.getItem("cesmag-demo-user-name") || "Docente de prueba"
+    : "Ana Rodríguez";
+}
+
 export default function ReportsPage() {
-  const [records, setRecords] = useState<ReportRecord[]>(loadReports);
-  const [selectedId, setSelectedId] = useState<string | null>(() => loadReports()[0]?.id ?? null);
+  const { showError, showSuccess, confirm: askConfirmation } = useFeedback();
+  // Keep the initial render storage-independent. localStorage is loaded only
+  // after mount, which prevents the server/client markup from diverging.
+  const [records, setRecords] = useState<ReportRecord[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState("Todos");
   const [dateFilter, setDateFilter] = useState("");
@@ -63,7 +74,21 @@ export default function ReportsPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [createTitle, setCreateTitle] = useState("");
   const [createError, setCreateError] = useState("");
+  const [currentUserName, setCurrentUserName] = useState("Ana Rodríguez");
   const steps = ["Información general", "Responsable", "Descripción", "Objetivos", "Desarrollo", "Resultados", "Conclusiones", "Recomendaciones", "Evidencias", "Revisión"];
+
+  useEffect(() => {
+    function hydrateFromStorage() {
+      const nextRecords = loadReports();
+      setRecords(nextRecords);
+      setSelectedId(nextRecords[0]?.id ?? null);
+      setCurrentUserName(loadCurrentUserName());
+    }
+
+    hydrateFromStorage();
+    window.addEventListener("cesmag-role-change", hydrateFromStorage);
+    return () => window.removeEventListener("cesmag-role-change", hydrateFromStorage);
+  }, []);
 
   const selected = records.find((record) => record.id === selectedId) ?? null;
   const filtered = useMemo(() => records.filter((record) =>
@@ -92,13 +117,16 @@ export default function ReportsPage() {
     event.preventDefault();
     const title = createTitle.trim();
     if (!title) {
-      setCreateError("El título del archivo es obligatorio.");
+      const message = "El título del archivo es obligatorio.";
+      setCreateError(message);
+      showError({ title: "Falta el título del informe", message });
       return;
     }
-    const record = blank(title);
+    const record = blank(title, currentUserName);
     persist([record, ...records]);
     setSelectedId(record.id);
     setCreateOpen(false);
+    showSuccess({ title: "Informe creado", message: "El informe quedó listo para completar y guardar en este navegador." });
   }
 
   function saveLocal() {
@@ -109,31 +137,48 @@ export default function ReportsPage() {
 
   function sendReview() {
     if (!selected) return;
-    if (!selected.fileTitle.trim()) { alert("Debes ingresar un título para el archivo antes de enviarlo."); return; }
+    if (!selected.fileTitle.trim()) {
+      showError({ title: "Falta el título del informe", message: "Escribe un título antes de confirmar los cambios del informe." });
+      return;
+    }
     persist(records.map((record) => record.id === selected.id ? { ...record, uploaded: true, localSaved: true, updatedAt: new Date().toISOString() } : record));
+    showSuccess({ title: "Informe confirmado", message: "El informe quedó marcado como confirmado en este navegador." });
   }
 
-  function deleteRecord() {
-    if (!selected || !confirm("¿Eliminar este informe? Esta acción no se puede deshacer.")) return;
+  async function deleteRecord() {
+    if (!selected) return;
+    const accepted = await askConfirmation({
+      title: "¿Eliminar este informe?",
+      message: "Esta acción quitará el informe de este navegador y no se puede deshacer.",
+      confirmLabel: "Eliminar informe",
+      cancelLabel: "Conservar",
+    });
+    if (!accepted) return;
     const next = records.filter((record) => record.id !== selected.id);
     persist(next);
     setSelectedId(next[0]?.id ?? null);
+    showSuccess({ title: "Informe eliminado", message: "El informe fue retirado de la lista local." });
   }
 
   async function exportFile(format: "pdf" | "docx") {
     if (!selected) return;
     const filename = safeFileName(selected.fileTitle);
-    if (format === "docx") {
-      const docx = await import("docx");
-      const paragraph = (text: string) => new docx.Paragraph({ children: [new docx.TextRun(text)] });
-      const document = new docx.Document({ sections: [{ children: [paragraph("CESMAG · SISTEMA INSTITUCIONAL"), paragraph("INFORME DE ACTIVIDAD"), paragraph(`Título: ${selected.fileTitle}`), paragraph(`Actividad: ${selected.name}`), paragraph(`Código: ${selected.code}`), paragraph(`Responsable: ${selected.responsible}`), paragraph(`Dependencia: ${selected.department}`), paragraph(`Objetivos: ${selected.objectives}`)] }] });
-      const blob = await docx.Packer.toBlob(document);
-      const url = URL.createObjectURL(blob); const link = documentLink(url, `${filename}.docx`); link.click(); URL.revokeObjectURL(url);
-    } else {
-      const { jsPDF } = await import("jspdf");
-      const pdf = new jsPDF(); pdf.setFontSize(16); pdf.text("CESMAG · INFORME DE ACTIVIDAD", 20, 20); pdf.setFontSize(11); pdf.text([`Título: ${selected.fileTitle}`, `Actividad: ${selected.name}`, `Código: ${selected.code}`, `Responsable: ${selected.responsible}`, `Dependencia: ${selected.department}`, `Objetivos: ${selected.objectives}`], 20, 35, { maxWidth: 170 }); pdf.save(`${filename}.pdf`);
+    try {
+      if (format === "docx") {
+        const docx = await import("docx");
+        const paragraph = (text: string) => new docx.Paragraph({ children: [new docx.TextRun(text)] });
+        const document = new docx.Document({ sections: [{ children: [paragraph("CESMAG · SISTEMA INSTITUCIONAL"), paragraph("INFORME DE ACTIVIDAD"), paragraph(`Título: ${selected.fileTitle}`), paragraph(`Actividad: ${selected.name}`), paragraph(`Código: ${selected.code}`), paragraph(`Responsable: ${selected.responsible}`), paragraph(`Dependencia: ${selected.department}`), paragraph(`Objetivos: ${selected.objectives}`)] }] });
+        const blob = await docx.Packer.toBlob(document);
+        const url = URL.createObjectURL(blob); const link = documentLink(url, `${filename}.docx`); link.click(); URL.revokeObjectURL(url);
+      } else {
+        const { jsPDF } = await import("jspdf");
+        const pdf = new jsPDF(); pdf.setFontSize(16); pdf.text("CESMAG · INFORME DE ACTIVIDAD", 20, 20); pdf.setFontSize(11); pdf.text([`Título: ${selected.fileTitle}`, `Actividad: ${selected.name}`, `Código: ${selected.code}`, `Responsable: ${selected.responsible}`, `Dependencia: ${selected.department}`, `Objetivos: ${selected.objectives}`], 20, 35, { maxWidth: 170 }); pdf.save(`${filename}.pdf`);
+      }
+      setExportOpen(false);
+      showSuccess({ title: "Documento descargado", message: "El archivo se generó correctamente." });
+    } catch {
+      showError({ title: "No se pudo descargar el documento", message: "Ocurrió un problema al preparar el archivo. Inténtalo nuevamente." });
     }
-    setExportOpen(false);
   }
 
   function documentLink(url: string, name: string) { const link = window.document.createElement("a"); link.href = url; link.download = name; return link; }

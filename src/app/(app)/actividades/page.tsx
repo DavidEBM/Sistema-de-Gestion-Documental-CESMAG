@@ -1,7 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { CalendarDays, MapPin, Plus, Search, X } from "lucide-react";
+import { useFeedback } from "@/components/feedback/FeedbackProvider";
 
 type ActivityRecord = {
   id: string;
@@ -50,6 +51,13 @@ const emptyForm: ActivityForm = {
   observations: "",
 };
 
+function loadCurrentUserName() {
+  if (typeof window === "undefined") return "Ana Rodríguez";
+  return window.localStorage.getItem("cesmag-demo-role") === "Docente"
+    ? window.localStorage.getItem("cesmag-demo-user-name") || "Docente de prueba"
+    : "Ana Rodríguez";
+}
+
 function loadActivities(): ActivityRecord[] {
   if (typeof window === "undefined") return seedActivities;
   try {
@@ -65,12 +73,27 @@ function formatActivityDate(date: string) {
 }
 
 export default function ActivitiesPage() {
-  const [records, setRecords] = useState<ActivityRecord[]>(loadActivities);
+  const { showError, showSuccess } = useFeedback();
+  // Read browser storage after mount so the server and client render the same
+  // initial markup and do not trigger a hydration mismatch.
+  const [records, setRecords] = useState<ActivityRecord[]>([]);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("Todas");
   const [showCreate, setShowCreate] = useState(false);
   const [form, setForm] = useState<ActivityForm>(emptyForm);
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [currentUserName, setCurrentUserName] = useState("Ana Rodríguez");
+
+  useEffect(() => {
+    function hydrateFromStorage() {
+      setRecords(loadActivities());
+      setCurrentUserName(loadCurrentUserName());
+    }
+
+    hydrateFromStorage();
+    window.addEventListener("cesmag-role-change", hydrateFromStorage);
+    return () => window.removeEventListener("cesmag-role-change", hydrateFromStorage);
+  }, []);
 
   const filtered = useMemo(() => records.filter((record) =>
     (!search || `${record.name} ${record.code} ${record.responsible} ${record.department}`.toLowerCase().includes(search.toLowerCase())) &&
@@ -83,7 +106,7 @@ export default function ActivitiesPage() {
   }
 
   function openCreate() {
-    setForm(emptyForm);
+    setForm({ ...emptyForm, responsible: currentUserName });
     setErrors({});
     setShowCreate(true);
   }
@@ -99,7 +122,11 @@ export default function ActivitiesPage() {
     const nextErrors: Record<string, string> = {};
     requiredFields.forEach((field) => { if (!form[field].trim()) nextErrors[field] = "Este campo es obligatorio."; });
     if (form.startDate && form.endDate && form.endDate < form.startDate) nextErrors.endDate = "Debe ser igual o posterior a la fecha de inicio.";
-    if (Object.keys(nextErrors).length) { setErrors(nextErrors); return; }
+    if (Object.keys(nextErrors).length) {
+      setErrors(nextErrors);
+      showError({ title: "Revisa los datos de la actividad", message: Object.values(nextErrors).join(" ") });
+      return;
+    }
 
     const activity: ActivityRecord = {
       ...form,
@@ -111,6 +138,7 @@ export default function ActivitiesPage() {
     persist([activity, ...records]);
     setShowCreate(false);
     setForm(emptyForm);
+    showSuccess({ title: "Actividad creada", message: "La actividad quedó registrada como borrador." });
   }
 
   return (

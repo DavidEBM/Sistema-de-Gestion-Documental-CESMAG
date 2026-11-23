@@ -1,0 +1,6 @@
+allowBuilds:
+  '@firebase/util': false
+  '@prisma/engines': false
+  core-js: false
+  prisma: false
+  protobufjs: false

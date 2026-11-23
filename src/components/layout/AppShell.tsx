@@ -21,6 +21,7 @@ import {
   UserRound,
   X,
 } from "lucide-react";
+import { useFeedback } from "@/components/feedback/FeedbackProvider";
 
 const nav = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -31,13 +32,49 @@ const nav = [
   { href: "/admin", label: "Administración", icon: Settings },
 ];
 
+type ShellUser = {
+  name: string;
+  role: "Administrativo" | "Docente";
+  initials: string;
+};
+
+const defaultShellUser: ShellUser = {
+  name: "Ana Rodríguez",
+  role: "Administrativo",
+  initials: "AR",
+};
+
+function readShellUser(): ShellUser {
+  if (typeof window === "undefined") return defaultShellUser;
+  const role: ShellUser["role"] = window.localStorage.getItem("cesmag-demo-role") === "Docente" ? "Docente" : "Administrativo";
+  const name = role === "Docente" ? window.localStorage.getItem("cesmag-demo-user-name") || "Docente de prueba" : "Ana Rodríguez";
+  const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map((part) => part[0]).join("").toUpperCase() || "US";
+  return { name, role, initials };
+}
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
+  const { showInfo } = useFeedback();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const [systemDialog, setSystemDialog] = useState<"help" | "status" | null>(null);
+  const [shellUser, setShellUser] = useState<ShellUser>(defaultShellUser);
   const profileMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    function hydrateShellUser() {
+      setShellUser(readShellUser());
+    }
+
+    hydrateShellUser();
+    window.addEventListener("cesmag-role-change", hydrateShellUser);
+    window.addEventListener("focus", hydrateShellUser);
+    return () => {
+      window.removeEventListener("cesmag-role-change", hydrateShellUser);
+      window.removeEventListener("focus", hydrateShellUser);
+    };
+  }, []);
 
   useEffect(() => {
     function handleOutsideClick(event: MouseEvent) {
@@ -94,7 +131,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </button>
         </div>
         <nav className="nav" aria-label="Navegación principal">
-          {nav.map(({ href, label, icon: Icon }) => (
+          {nav.filter(({ href }) => shellUser.role === "Administrativo" || href !== "/admin").map(({ href, label, icon: Icon }) => (
             <Link className={pathname === href ? "active" : ""} href={href} key={href} title={label}>
               <Icon size={18} />
               <span>{label}</span>
@@ -110,7 +147,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <input aria-label="Buscar" placeholder="Buscar en el sistema" />
           </div>
           <div className="top-actions">
-            <button className="icon-button" type="button" aria-label="Notificaciones"><Bell size={18} /></button>
+            <button className="icon-button" type="button" aria-label="Notificaciones" onClick={() => showInfo({ title: "Notificaciones", message: "No tienes notificaciones nuevas por revisar." })}><Bell size={18} /></button>
             <div className="profile-menu" ref={profileMenuRef}>
               <button
                 className="profile-chip"
@@ -120,8 +157,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 aria-haspopup="menu"
                 onClick={() => setProfileMenuOpen((open) => !open)}
               >
-                <div className="avatar">AR</div>
-                <span><strong>Ana Rodríguez</strong><br />Administrador</span>
+                <div className="avatar">{shellUser.initials}</div>
+                <span><strong>{shellUser.name}</strong><br />{shellUser.role}</span>
                 <Menu className="profile-menu-icon" size={19} />
               </button>
               {profileMenuOpen && (
