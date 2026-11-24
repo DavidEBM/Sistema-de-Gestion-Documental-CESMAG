@@ -314,15 +314,24 @@ export function getSniesSelectOptions(key: SniesSelectKey, referenceYear = new D
   return key === "year" ? getSniesYearOptions(referenceYear) : SNIES_SELECT_OPTIONS[key];
 }
 
-export function createEmptySniesRow(activity?: { name?: string; startDate?: string; department?: string }): SniesRow {
+export function createEmptySniesRow(activity?: {
+  name?: string;
+  startDate?: string;
+  endDate?: string;
+  department?: string;
+  objective?: string;
+  description?: string;
+  product?: string;
+  modality?: string;
+}): SniesRow {
   return {
     year: String(new Date().getFullYear()),
     period: "I",
     program: activity?.department ?? "",
     activityName: activity?.name ?? "",
-    objective: "",
-    description: "",
-    product: "",
+    objective: activity?.objective ?? "",
+    description: activity?.description ?? "",
+    product: activity?.product ?? "",
     researchLine: "",
     socialInteractionLine: "",
     academicIntegrationLine: "",
@@ -340,7 +349,7 @@ export function createEmptySniesRow(activity?: { name?: string; startDate?: stri
     leaderEmail: "",
     leaderRole: "",
     startDate: activity?.startDate ?? "",
-    endDate: activity?.startDate ?? "",
+    endDate: activity?.endDate ?? activity?.startDate ?? "",
     totalHours: "",
     workAreaId: "",
     nationalEntityId: "",
@@ -359,7 +368,7 @@ export function createEmptySniesRow(activity?: { name?: string; startDate?: stri
     teachersParticipants: "",
     administratorsParticipants: "",
     externalParticipants: "",
-    modality: "",
+    modality: activity?.modality ?? "",
     evidenceLink: "",
   };
 }

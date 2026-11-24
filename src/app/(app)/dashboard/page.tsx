@@ -2,6 +2,7 @@
 
 import {
   Activity,
+  ArrowUpRight,
   BadgeCheck,
   CalendarDays,
   CheckCircle2,
@@ -13,6 +14,7 @@ import {
   Plus,
   UploadCloud,
 } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 
 type UserRole = "Administrativo" | "Docente";
@@ -103,6 +105,8 @@ type RecentDocument = {
   status: string;
   kind: EventKind;
   date: string;
+  href: string;
+  actionLabel: string;
 };
 
 const ACTIVITY_STORAGE_KEY = "cesmag-local-activities";
@@ -302,28 +306,55 @@ function buildRecentDocuments(reports: ReportRecord[], sniesRecords: SniesRecord
   const documents: RecentDocument[] = [];
 
   reports.forEach((record, index) => {
+    const recordId = record.id || String(index);
     documents.push({
-      id: `report-${record.id || index}`,
+      id: `report-${recordId}`,
       label: record.uploaded ? "Informe confirmado" : "Informe reciente",
       document: record.fileTitle || record.name || "Informe sin título",
       activity: record.name || "Informe de actividad",
       status: reportStatus(record),
       kind: record.uploaded ? "approved-report" : "upload",
       date: record.updatedAt || record.createdAt || "",
+      href: record.id ? `/informes?record=${encodeURIComponent(record.id)}` : "/informes",
+      actionLabel: "Abrir informe",
     });
   });
 
   sniesRecords.forEach((record, index) => {
     const events = record.events || [];
-    const latestEvent = [...events].sort((left, right) => dateTime(right.updatedAt || right.createdAt) - dateTime(left.updatedAt || left.createdAt))[0];
-    documents.push({
-      id: `snies-${record.id || index}`,
-      label: latestEvent?.status === "validated" ? "SNIES validado" : "SNIES reciente",
-      document: record.fileTitle || "Archivo SNIES",
-      activity: `${events.length} evento${events.length === 1 ? "" : "s"}`,
-      status: latestEvent ? sniesStatus(latestEvent.status) : "Sin eventos",
-      kind: latestEvent?.status === "validated" ? "approved-snies" : "snies",
-      date: latestEvent?.updatedAt || record.updatedAt || record.createdAt || "",
+    if (!events.length) {
+      documents.push({
+        id: `snies-${record.id || index}`,
+        label: "SNIES reciente",
+        document: record.fileTitle || "Archivo SNIES",
+        activity: "Archivo sin eventos",
+        status: "Sin eventos",
+        kind: "snies",
+        date: record.updatedAt || record.createdAt || "",
+        href: record.id ? `/snies?record=${encodeURIComponent(record.id)}` : "/snies",
+        actionLabel: "Abrir SNIES",
+      });
+      return;
+    }
+
+    events.forEach((event, eventIndex) => {
+      const eventId = event.id || String(eventIndex);
+      const validated = event.status === "validated";
+      documents.push({
+        id: `snies-${record.id || index}-${eventId}`,
+        label: validated ? "SNIES validado" : "Evento SNIES",
+        document: record.fileTitle || "Archivo SNIES",
+        activity: event.activityName || "Evento sin nombre",
+        status: sniesStatus(event.status),
+        kind: validated ? "approved-snies" : "snies",
+        date: event.updatedAt || event.createdAt || record.updatedAt || record.createdAt || "",
+        href: record.id && event.id
+          ? `/snies?record=${encodeURIComponent(record.id)}&event=${encodeURIComponent(event.id)}`
+          : record.id
+            ? `/snies?record=${encodeURIComponent(record.id)}`
+            : "/snies",
+        actionLabel: "Abrir evento",
+      });
     });
   });
 
@@ -531,7 +562,7 @@ export default function DashboardPage() {
           {dashboard.recentDocuments.length ? dashboard.recentDocuments.map((document) => {
             const meta = eventMeta[document.kind];
             const Icon = meta.icon;
-            return <div className="activity-row" key={document.id}><div className={`stat-icon ${document.kind === "snies" || document.kind === "approved-snies" ? "stat-icon-gold" : document.kind === "upload" ? "" : "stat-icon-warm"}`.trim()}><Icon size={17} /></div><div><strong>{document.label}</strong><div className="eyebrow">{document.document} · {document.activity}</div></div><span className={`status ${statusClass(document.status)}`}>{document.status}</span></div>;
+            return <div className="activity-row recent-document-row" key={document.id}><div className={`stat-icon ${document.kind === "snies" || document.kind === "approved-snies" ? "stat-icon-gold" : document.kind === "upload" ? "" : "stat-icon-warm"}`.trim()}><Icon size={17} /></div><div><strong>{document.label}</strong><div className="eyebrow">{document.document} · {document.activity}</div></div><div className="recent-document-actions"><span className={`status ${statusClass(document.status)}`}>{document.status}</span><Link className="document-open-link" href={document.href}>{document.actionLabel}<ArrowUpRight size={14} /></Link></div></div>;
           }) : <div className="document-empty">{dashboard.ready ? "No hay documentos visibles para este usuario." : "Cargando documentos…"}</div>}
         </section>
       </div>

@@ -31,7 +31,18 @@ import {
   type SniesSelectKey,
 } from "@/lib/snies-schema";
 
-type ActivityOption = { id: string; name: string; startDate: string; department: string; createdAt: string };
+type ActivityOption = {
+  id: string;
+  name: string;
+  startDate: string;
+  endDate: string;
+  department: string;
+  objective: string;
+  description: string;
+  results: string;
+  modality: string;
+  createdAt: string;
+};
 type UserRole = "Administrativo" | "Docente";
 type EventStatus = "draft" | "validated" | "changes_requested";
 type EventMode = "idle" | "add" | "edit" | "validate";
@@ -136,9 +147,9 @@ const ROLE_STORAGE_KEY = "cesmag-demo-role";
 const HISTORY_LIMIT = 80;
 
 const fallbackActivities: ActivityOption[] = [
-  { id: "activity-1", name: "Jornada de capacitación docente", startDate: "2026-11-18", department: "Vicerrectoría académica", createdAt: "2026-06-15T09:00:00.000Z" },
-  { id: "activity-2", name: "Encuentro de investigación", startDate: "2026-11-21", department: "Investigación", createdAt: "2026-10-18T09:00:00.000Z" },
-  { id: "activity-3", name: "Feria de ciencias", startDate: "2026-11-25", department: "Ciencias básicas", createdAt: "2026-02-12T09:00:00.000Z" },
+  { id: "activity-1", name: "Jornada de capacitación docente", startDate: "2026-11-18", endDate: "2026-11-18", department: "Vicerrectoría académica", objective: "Fortalecer las competencias docentes.", description: "", results: "", modality: "Presencial", createdAt: "2026-06-15T09:00:00.000Z" },
+  { id: "activity-2", name: "Encuentro de investigación", startDate: "2026-11-21", endDate: "2026-11-21", department: "Investigación", objective: "Compartir resultados de investigación institucional.", description: "", results: "", modality: "Híbrida", createdAt: "2026-10-18T09:00:00.000Z" },
+  { id: "activity-3", name: "Feria de ciencias", startDate: "2026-11-25", endDate: "2026-11-25", department: "Ciencias básicas", objective: "Acercar la ciencia a la comunidad universitaria.", description: "", results: "", modality: "Presencial", createdAt: "2026-02-12T09:00:00.000Z" },
 ];
 
 const sniesSections: readonly SniesSection[] = [
@@ -263,7 +274,12 @@ function loadActivityOptions(): ActivityOption[] {
         id: activity.id || makeId(),
         name: activity.name || "Actividad sin nombre",
         startDate: activity.startDate || "",
+        endDate: activity.endDate ?? activity.startDate ?? "",
         department: activity.department || "Sin dependencia",
+        objective: activity.objective || "",
+        description: activity.description || "",
+        results: activity.results || "",
+        modality: activity.modality || "",
         createdAt: activity.createdAt || new Date().toISOString(),
       }))
       : fallbackActivities;
@@ -408,6 +424,14 @@ function defaultPeriod() {
   return new Date().getMonth() < 6 ? "I" : "II";
 }
 
+function mapActivityModality(value: string | undefined) {
+  const modality = value?.trim().toLowerCase() || "";
+  if (modality.includes("virtual")) return "2. Virtual";
+  if (modality.includes("híbr") || modality.includes("hibr") || modality.includes("dual")) return "3. Dual";
+  if (modality.includes("presencial")) return "1. Presencial";
+  return "";
+}
+
 function sniesPeriodRank(record: Pick<SniesRecord, "year" | "period">) {
   const year = Number.parseInt(record.year, 10);
   const normalizedYear = Number.isFinite(year) ? year : 0;
@@ -527,12 +551,17 @@ export default function SniesPage() {
     function hydrateFromStorage() {
       const nextRecords = loadSnies();
       const nextRole = loadRole();
+      const params = new URLSearchParams(window.location.search);
+      const requestedRecordId = params.get("record");
+      const requestedEventId = params.get("event");
+      const requestedRecord = requestedRecordId ? nextRecords.find((record) => record.id === requestedRecordId) : undefined;
+      const initialRecord = requestedRecord ?? nextRecords[0];
       setRecords(nextRecords);
       setActivityOptions(loadActivityOptions());
       setRole(nextRole);
       setIdentity(loadUserIdentity(nextRole));
-      setSelectedId(nextRecords[0]?.id ?? null);
-      setSelectedEventId(null);
+      setSelectedId(initialRecord?.id ?? null);
+      setSelectedEventId(initialRecord?.events.some((event) => event.id === requestedEventId) ? requestedEventId : null);
       setHistory({ past: [], future: [] });
     }
 
@@ -680,7 +709,7 @@ export default function SniesPage() {
     }, []);
 
     if (!restoredEvents.length && selected.events[0]) {
-      const blankRow = normalizeOptionalFields(createEmptySniesRow());
+      const blankRow = createEmptySniesRow();
       blankRow.year = selected.events[0].year;
       blankRow.period = selected.events[0].period;
       restoredEvents.push({ ...selected.events[0], ...blankRow, status: "draft", validationNote: "", actualSnapshot: null, actualStatus: null, updatedAt: now });
@@ -694,12 +723,13 @@ export default function SniesPage() {
       : record);
     persist(nextRecords);
     setSelectedEventId(nextEventId);
+    setActiveStep(0);
     setPreviewFocus(null);
     setEventMode("idle");
     setEventSelectorOpen(false);
     setEventActivityOpen(false);
     setValidationOpen(false);
-    showSuccess({ title: "Cambios cancelados", message: "El archivo volvió a su última versión actual registrada." });
+    showSuccess({ title: "Cambios cancelados", message: "El formulario volvió a la primera sección y los campos sin guardar quedaron limpios." });
   }
 
   function toggleFormVisibility() {
@@ -719,7 +749,7 @@ export default function SniesPage() {
   }
 
   function createEvent(activity?: ActivityOption, period = "I", year = String(new Date().getFullYear())): SniesEvent {
-    const row = normalizeOptionalFields(createEmptySniesRow(activity));
+    const row = normalizeOptionalFields(createEmptySniesRow(activity ? { ...activity, product: activity.results, modality: mapActivityModality(activity.modality) } : undefined));
     row.year = year;
     row.period = period;
     const now = new Date().toISOString();

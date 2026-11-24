@@ -81,7 +81,9 @@ export default function ReportsPage() {
     function hydrateFromStorage() {
       const nextRecords = loadReports();
       setRecords(nextRecords);
-      setSelectedId(nextRecords[0]?.id ?? null);
+      const requestedId = new URLSearchParams(window.location.search).get("record");
+      const requestedRecord = requestedId ? nextRecords.find((record) => record.id === requestedId) : undefined;
+      setSelectedId(requestedRecord?.id ?? nextRecords[0]?.id ?? null);
       setCurrentUserName(loadCurrentUserName());
     }
 
